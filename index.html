@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.2/dist/mindar-image-aframe.prod.js"></script>
+    
+    <title>Projet AR - Enseignement</title>
+
+    <style>
+      body { margin: 0; overflow: hidden; }
+      /* Style du bandeau d'info */
+      #ui-overlay {
+        position: absolute; top: 0; left: 0; width: 100%;
+        text-align: center; color: white; font-family: sans-serif;
+        pointer-events: none; z-index: 999;
+        background: linear-gradient(to bottom, rgba(0,0,0,0.8), rgba(0,0,0,0)); 
+        padding-top: 20px; padding-bottom: 20px;
+        font-size: 1.2em; letter-spacing: 1px;
+      }
+      .a-enter-vr-button { display: none; }
+    </style>
+  </head>
+  
+  <body>
+    <div id="ui-overlay">Pointez l'affiche pour démarrer l'expérience</div>
+
+    <a-scene 
+      mindar-image="imageTargetSrc: ./affichefinal.mind; uiScanning: #ui-overlay;" 
+      color-space="sRGB" 
+      renderer="colorManagement: true, physicallyCorrectLights" 
+      vr-mode-ui="enabled: false" 
+      device-orientation-permission-ui="enabled: false">
+
+      <a-camera position="0 0 0" look-controls="enabled: false" cursor="fuse: false; rayOrigin: mouse;" raycaster="far: 10000; objects: .clickable"></a-camera>
+
+      <a-entity mindar-image-target="targetIndex: 0" id="mytarget">
+        
+        <a-entity id="menuButtons" visible="false">
+            
+            <a-entity id="btnFoot" class="clickable" position="-0.25 -0.50 0.1">
+                <a-plane width="0.5" height="0.3" color="#2d98da" material="opacity: 0; transparent: true; depthWrite: false" class="clickable"></a-plane>
+                <a-text value="Comparer Etudiants" align="center" color="white" position="0 0 0.01" scale="0.25 0.25 0.25"></a-text>
+            </a-entity>
+
+            <a-entity id="btnModels" class="clickable" position="-0.25 0.10 0.1">
+                <a-plane width="0.3" height="0.4" color="#e55039" material="opacity: 0; transparent: true; depthWrite: false" class="clickable"></a-plane>
+                <a-text value="Voir Modeles" align="center" color="white" position="0 0 0.01" scale="0.25 0.25 0.25"></a-text>
+            </a-entity>
+
+            <a-entity id="btnVille" class="clickable" position="0.25 0.40 0.1">
+                <a-plane width="0.3" height="0.2" color="#20bf6b" material="opacity: 0; transparent: true; depthWrite: false" class="clickable"></a-plane>
+                <a-text value="Voir Ville (21)" align="center" color="white" position="0 0 0.01" scale="0.25 0.25 0.25"></a-text>
+            </a-entity>
+
+            <a-entity id="btnCourbe" class="clickable" position="0.25 -0.50 0.1">
+                <a-plane width="0.3" height="0.3" color="#9b59b6" material="opacity: 0; transparent: true; depthWrite: false" class="clickable"></a-plane>
+                <a-text value="Voir Courbe" align="center" color="white" position="0 0 0.01" scale="0.25 0.25 0.25"></a-text>
+            </a-entity>
+
+        </a-entity> 
+        
+        <a-entity id="contentContainer"></a-entity>
+
+      </a-entity>
+    </a-scene>
+
+    <script>
+      // =================================================================
+      // 1. CONFIGURATION
+      // =================================================================
+      const CONFIG = {
+          ratio: 1.414, 
+
+          images: {
+              fond: './couches/fond.png',    
+              c1:   './couches/couche1.png', 
+              c2:   './couches/couche2.png', 
+              c3:   './couches/couche3.png', 
+              c4:   './couches/couche4.png', 
+              c5:   './couches/couche5.png'  
+          },
+
+          assets: {
+              foot:    './modele/foot.glb',
+              medical: './modele/medical.glb',
+              commerce:'./modele/commerce.glb',
+              immeuble:'./modele/immeuble.glb',
+              sol:     './sol.jpg',
+              courbe:  './courbeapprenti.png',
+              son:     './son.mp3'
+          }
+      };
+
+      // =================================================================
+      // 2. VARIABLES ET INIT
+      // =================================================================
+      const targetEntity = document.querySelector('#mytarget');
+      const contentContainer = document.querySelector('#contentContainer');
+      const menuButtons = document.querySelector('#menuButtons');
+      const clickSound = new Audio(CONFIG.assets.son);
+      
+      let isContentVisible = false;
+      let ignoreClick = false;
+
+      // =================================================================
+      // 3. FONCTIONS UTILES
+      // =================================================================
+      
+      function clearSceneInstant() {
+        while (contentContainer.firstChild) {
+            contentContainer.removeChild(contentContainer.firstChild);
+        }
+        isContentVisible = false;
+      }
+
+      function playClick() {
+        clickSound.currentTime = 0;
+        clickSound.play().catch(e => console.log("Audio bloqué"));
+      }
+
+      function setupBtn(id, actionCallback) {
+          const btn = document.querySelector(id);
+          btn.addEventListener('click', () => {
+              playClick();
+              ignoreClick = true; 
+              clearSceneInstant();
+              actionCallback();
+              isContentVisible = true;
+              setTimeout(() => { ignoreClick = false; }, 200);
+          });
+      }
+
+      // =================================================================
+      // 4. AFFICHE PARALLAXE (5 COUCHES MANUELLES)
+      // =================================================================
+      function spawnParallaxPoster() {
+          clearSceneInstant();
+
+          const group = document.createElement('a-entity');
+
+          // --- 0. LE FOND ---
+          const back = document.createElement('a-image');
+          back.setAttribute('src', CONFIG.images.fond);
+          back.setAttribute('width', '1'); back.setAttribute('height', CONFIG.ratio);
+          back.setAttribute('position', '0 0 0');
+          back.setAttribute('opacity', '0');
+          back.setAttribute('animation', 'property: opacity; to: 1; dur: 800; easing: linear;');
+          group.appendChild(back);
+
+          // --- COUCHE 1 ---
+          const layer1 = document.createElement('a-image');
+          layer1.setAttribute('src', CONFIG.images.c1);
+          layer1.setAttribute('width', '1'); layer1.setAttribute('height', CONFIG.ratio);
+          layer1.setAttribute('position', '0 0 0.1');
+          layer1.setAttribute('opacity', '0');
+          layer1.setAttribute('animation__fade', 'property: opacity; to: 1; dur: 800; delay: 200;');
+          layer1.setAttribute('animation__pos', 'property: position; from: 0 0 0; to: 0 0 0.1; dur: 1000; delay: 200; easing: easeOutBack');
+          group.appendChild(layer1);
+
+          // --- COUCHE 2 ---
+          const layer2 = document.createElement('a-image');
+          layer2.setAttribute('src', CONFIG.images.c2);
+          layer2.setAttribute('width', '1'); layer2.setAttribute('height', CONFIG.ratio);
+          layer2.setAttribute('position', '0 0 0.2');
+          layer2.setAttribute('opacity', '0');
+          layer2.setAttribute('animation__fade', 'property: opacity; to: 1; dur: 800; delay: 400;');
+          layer2.setAttribute('animation__pos', 'property: position; from: 0 0 0; to: 0 0 0.2; dur: 1000; delay: 400; easing: easeOutBack');
+          group.appendChild(layer2);
+
+          // --- COUCHE 3 ---
+          const layer3 = document.createElement('a-image');
+          layer3.setAttribute('src', CONFIG.images.c3);
+          layer3.setAttribute('width', '1'); layer3.setAttribute('height', CONFIG.ratio);
+          layer3.setAttribute('position', '0 0 0.3');
+          layer3.setAttribute('opacity', '0');
+          layer3.setAttribute('animation__fade', 'property: opacity; to: 1; dur: 800; delay: 600;');
+          layer3.setAttribute('animation__pos', 'property: position; from: 0 0 0; to: 0 0 0.3; dur: 1000; delay: 600; easing: easeOutBack');
+          group.appendChild(layer3);
+
+          // --- COUCHE 4 ---
+          const layer4 = document.createElement('a-image');
+          layer4.setAttribute('src', CONFIG.images.c4);
+          layer4.setAttribute('width', '1'); layer4.setAttribute('height', CONFIG.ratio);
+          layer4.setAttribute('position', '0 0 0.4');
+          layer4.setAttribute('opacity', '0');
+          layer4.setAttribute('animation__fade', 'property: opacity; to: 1; dur: 800; delay: 800;');
+          layer4.setAttribute('animation__pos', 'property: position; from: 0 0 0; to: 0 0 0.4; dur: 1000; delay: 800; easing: easeOutBack');
+          group.appendChild(layer4);
+
+          // --- COUCHE 5 ---
+          const layer5 = document.createElement('a-image');
+          layer5.setAttribute('src', CONFIG.images.c5);
+          layer5.setAttribute('width', '1'); layer5.setAttribute('height', CONFIG.ratio);
+          layer5.setAttribute('position', '0 0 0.5');
+          layer5.setAttribute('opacity', '0');
+          layer5.setAttribute('animation__fade', 'property: opacity; to: 1; dur: 800; delay: 1000;');
+          layer5.setAttribute('animation__pos', 'property: position; from: 0 0 0; to: 0 0 0.5; dur: 1200; delay: 1000; easing: easeOutElastic');
+          group.appendChild(layer5);
+
+          contentContainer.appendChild(group);
+          isContentVisible = true;
+      }
+
+      // =================================================================
+      // 5. ACTIONS BOUTONS (LOGIQUE RESTAURÉE DE L'ANCIEN CODE)
+      // =================================================================
+
+      // BOUTON 1 : STADES ET VOLUMES
+      setupBtn('#btnFoot', () => {
+          // On récupère la position relative du bouton pour placer l'objet (comme dans l'ancien code)
+          const btnPos = document.querySelector('#btnFoot').getAttribute('position'); 
+
+          const foot1 = document.createElement('a-entity');
+          foot1.setAttribute('id', 'spawnedFoot1');
+          foot1.setAttribute('gltf-model', CONFIG.assets.foot);
+          foot1.setAttribute('position', `${btnPos.x} ${btnPos.y} ${btnPos.z}`);
+          foot1.setAttribute('scale', '0.001 0.001 0.001');
+          foot1.setAttribute('rotation', '0 180 0');
+          foot1.setAttribute('animation__scale', 'property: scale; to: 0.03 0.03 0.03; dur: 4000; easing: easeOutCubic;');
+          foot1.setAttribute('animation__move', 'property: position; to: -0.9 0 0; dur: 4000; easing: easeOutCubic;');
+          
+          const volume1 = document.createElement('a-box');
+          volume1.setAttribute('id', 'spawnedVolume1');
+          volume1.setAttribute('color', '#00a8ff'); volume1.setAttribute('opacity', '0.6'); 
+          volume1.setAttribute('width', '1.5'); volume1.setAttribute('depth', '1.2'); volume1.setAttribute('height', '0.5');
+          volume1.setAttribute('position', '0 0 0'); volume1.setAttribute('scale', '0.001 0.001 0.001');
+          volume1.setAttribute('animation__scale', 'property: scale; to: 0.7 0.7 0.7; dur: 4500; easing: easeOutElastic;');
+          volume1.setAttribute('animation__move', 'property: position; to: -0.9 0.025 -0.4; dur: 4500; easing: easeOutCubic;');
+
+          const text1 = document.createElement('a-text');
+          text1.setAttribute('id', 'spawnedText1');
+          text1.setAttribute('value', '3675\nETUDIANTS en 2025');
+          text1.setAttribute('align', 'center'); text1.setAttribute('color', '#ffffff'); 
+          text1.setAttribute('scale', '0 0 0'); text1.setAttribute('position', '-0.9 0.3 0');
+          text1.setAttribute('animation__pop', 'property: scale; to: 0.5 0.5 0.5; dur: 1000; delay: 2000; easing: easeOutBack;');
+
+          const foot2 = document.createElement('a-entity');
+          foot2.setAttribute('id', 'spawnedFoot2');
+          foot2.setAttribute('gltf-model', CONFIG.assets.foot);
+          foot2.setAttribute('position', `${btnPos.x} ${btnPos.y} ${btnPos.z}`);
+          foot2.setAttribute('scale', '0.001 0.001 0.001');
+          foot2.setAttribute('rotation', '0 180 0');
+          foot2.setAttribute('animation__scale', 'property: scale; to: 0.03 0.03 0.03; dur: 4000; easing: easeOutCubic;');
+          foot2.setAttribute('animation__move', 'property: position; to: 0.9 0 0; dur: 4000; easing: easeOutCubic;');
+
+          const volume2 = document.createElement('a-box');
+          volume2.setAttribute('id', 'spawnedVolume2');
+          volume2.setAttribute('color', '#00a8ff'); volume2.setAttribute('opacity', '0.6'); 
+          volume2.setAttribute('width', '1.5'); volume2.setAttribute('depth', '0.5'); volume2.setAttribute('height', '0.5');
+          volume2.setAttribute('position', '0 0 0'); volume2.setAttribute('scale', '0.001 0.001 0.001');
+          volume2.setAttribute('animation__scale', 'property: scale; to: 0.7 0.7 0.7; dur: 4500; easing: easeOutElastic;');
+          volume2.setAttribute('animation__move', 'property: position; to: 0.9 0.025 -0.5; dur: 4500; easing: easeOutCubic;');
+
+          const text2 = document.createElement('a-text');
+          text2.setAttribute('id', 'spawnedText2');
+          text2.setAttribute('value', '2422\nETUDIANTS en 2015');
+          text2.setAttribute('align', 'center'); text2.setAttribute('color', '#ffffff'); 
+          text2.setAttribute('scale', '0 0 0'); text2.setAttribute('position', '0.9 0.3 -0.3');
+          text2.setAttribute('animation__pop', 'property: scale; to: 0.5 0.5 0.5; dur: 1000; delay: 2000; easing: easeOutBack;');
+
+          contentContainer.appendChild(foot1); contentContainer.appendChild(volume1); contentContainer.appendChild(text1);
+          contentContainer.appendChild(foot2); contentContainer.appendChild(volume2); contentContainer.appendChild(text2);
+      });
+
+      // BOUTON 2 : MODELES MEDICAL & COMMERCE
+      setupBtn('#btnModels', () => {
+          const btnPos = document.querySelector('#btnModels').getAttribute('position');
+
+          const medicalModel = document.createElement('a-entity');
+          medicalModel.setAttribute('id', 'spawnedMedical');
+          medicalModel.setAttribute('gltf-model', CONFIG.assets.medical); 
+          medicalModel.setAttribute('position', `${btnPos.x} ${btnPos.y} ${btnPos.z}`);
+          medicalModel.setAttribute('scale', '0.001 0.001 0.001');
+          medicalModel.setAttribute('animation__scale', 'property: scale; to: 0.001 0.001 0.001; dur: 2000; easing: easeOutBack;'); 
+          medicalModel.setAttribute('animation__move', 'property: position; to: -0.3 0 0.5; dur: 2000; easing: easeOutCubic;');
+
+          const labelMed = document.createElement('a-text');
+          labelMed.setAttribute('id', 'spawnedLabelMed');
+          labelMed.setAttribute('value', 'MEDICAL');
+          labelMed.setAttribute('align', 'center'); labelMed.setAttribute('position', '-0.3 0.4 0.5'); labelMed.setAttribute('scale', '0.5 0.5 0.5');
+
+          const commerceModel = document.createElement('a-entity');
+          commerceModel.setAttribute('id', 'spawnedCommerce');
+          commerceModel.setAttribute('gltf-model', CONFIG.assets.commerce); 
+          commerceModel.setAttribute('position', `${btnPos.x} ${btnPos.y} ${btnPos.z}`);
+          commerceModel.setAttribute('scale', '0.001 0.001 0.001');
+          commerceModel.setAttribute('animation__scale', 'property: scale; to: 0.1 0.1 0.1; dur: 2000; easing: easeOutBack;'); 
+          commerceModel.setAttribute('animation__move', 'property: position; to: 0.3 0 0.5; dur: 2000; easing: easeOutCubic;');
+
+          const labelCom = document.createElement('a-text');
+          labelCom.setAttribute('id', 'spawnedLabelCom');
+          labelCom.setAttribute('value', 'COMMERCE');
+          labelCom.setAttribute('align', 'center'); labelCom.setAttribute('position', '0.3 0.4 0.5'); labelCom.setAttribute('scale', '0.5 0.5 0.5');
+
+          contentContainer.appendChild(medicalModel); contentContainer.appendChild(labelMed);
+          contentContainer.appendChild(commerceModel); contentContainer.appendChild(labelCom);
+      });
+
+      // BOUTON 3 : VILLE (21 Immeubles)
+      setupBtn('#btnVille', () => {
+          const btnPos = document.querySelector('#btnVille').getAttribute('position');
+          const quantity = 21;
+
+          const labelVille = document.createElement('a-text');
+          labelVille.setAttribute('id', 'spawnedLabelVille');
+          labelVille.setAttribute('value', 'MINI VILLE');
+          labelVille.setAttribute('align', 'center');
+          labelVille.setAttribute('position', '0 0.8 0');
+          labelVille.setAttribute('scale', '0 0 0');
+          labelVille.setAttribute('animation__pop', 'property: scale; to: 1.2 1.2 1.2; dur: 1000; easing: easeOutBack;');
+
+          const ground = document.createElement('a-circle');
+          ground.setAttribute('id', 'spawnedCityGround');
+          ground.setAttribute('src', CONFIG.assets.sol); 
+          ground.setAttribute('color', '#ffffff');       
+          ground.setAttribute('radius', '0.5');         
+          ground.setAttribute('rotation', '-90 0 0');   
+          ground.setAttribute('position', '0 0 0');     
+
+          contentContainer.appendChild(ground);
+          contentContainer.appendChild(labelVille);
+
+          for (let i = 0; i < quantity; i++) {
+            const immeuble = document.createElement('a-entity');
+            immeuble.classList.add('generated-model');
+            immeuble.setAttribute('gltf-model', CONFIG.assets.immeuble); 
+
+            const r = Math.random() * 0.3; 
+            const theta = Math.random() * Math.PI * 2;
+            const randX = r * Math.cos(theta);
+            const randZ = r * Math.sin(theta);
+            const randRotY = Math.random() * 360;
+
+            immeuble.setAttribute('position', `${btnPos.x} ${btnPos.y} ${btnPos.z}`);
+            immeuble.setAttribute('scale', '0 0 0');
+            immeuble.setAttribute('rotation', `0 ${randRotY} 0`);
+
+            const delay = Math.random() * 1000;
+            immeuble.setAttribute('animation__scale', `property: scale; to: 0.01 0.01 0.01; dur: 2000; delay: ${delay}; easing: easeOutElastic;`); 
+            immeuble.setAttribute('animation__move', `property: position; to: ${randX} 0 ${randZ}; dur: 2000; delay: ${delay}; easing: easeOutCubic;`);
+            
+            contentContainer.appendChild(immeuble);
+          }
+      });
+
+      // BOUTON 4 : COURBE
+      setupBtn('#btnCourbe', () => {
+          const btnPos = document.querySelector('#btnCourbe').getAttribute('position');
+
+          const courbeImg = document.createElement('a-image');
+          courbeImg.setAttribute('id', 'spawnedCourbeImg');
+          courbeImg.setAttribute('src', CONFIG.assets.courbe); 
+          courbeImg.setAttribute('position', '0 0 0.5');
+          courbeImg.setAttribute('scale', '0 0 0');
+          courbeImg.setAttribute('width', '1.5');   
+          courbeImg.setAttribute('height', '1');    
+          courbeImg.setAttribute('animation', 'property: scale; to: 0.8 0.8 0.8; dur: 1500; easing: easeOutElastic;');
+
+          const labelCourbe = document.createElement('a-text');
+          labelCourbe.setAttribute('id', 'spawnedCourbeLabel');
+          labelCourbe.setAttribute('value', '');
+          labelCourbe.setAttribute('align', 'center');
+          labelCourbe.setAttribute('position', '0 0.8 0');
+          labelCourbe.setAttribute('scale', '0 0 0');
+          labelCourbe.setAttribute('animation__pop', 'property: scale; to: 1 1 1; dur: 1000; delay: 500; easing: easeOutBack;');
+
+          contentContainer.appendChild(courbeImg);
+          contentContainer.appendChild(labelCourbe);
+      });
+
+      // =================================================================
+      // 6. LOGIQUE GLOBALE
+      // =================================================================
+      const sceneEl = document.querySelector('a-scene');
+
+      sceneEl.addEventListener('targetFound', event => {
+          console.log("Cible détectée");
+          menuButtons.setAttribute('visible', 'true');
+          spawnParallaxPoster(); // Par défaut : Affiche poster 3D
+      });
+
+      sceneEl.addEventListener('targetLost', event => {
+          console.log("Cible perdue");
+          menuButtons.setAttribute('visible', 'false');
+          clearSceneInstant();
+      });
+
+      window.addEventListener('click', (event) => {
+          if (isContentVisible && !ignoreClick) {
+              // Si on clique à coté, on revient à l'affiche 3D (Reset)
+              spawnParallaxPoster();
+          }
+      });
+
+    </script>
+  </body>
+</html>
